@@ -1,0 +1,766 @@
+
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: transparent; }
+#sim-root {
+  font-family: var(--font-sans);
+  background: #0a0f1a;
+  border-radius: 12px;
+  padding: 16px;
+  color: #e0e8f0;
+  min-height: 700px;
+}
+.panel-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+}
+.sys-title {
+  font-size: 13px; font-weight: 500; letter-spacing: 0.08em;
+  color: #7a9bb5; text-transform: uppercase;
+}
+.stopwatch {
+  font-size: 28px; font-weight: 500; font-variant-numeric: tabular-nums;
+  color: #e8f4ff; letter-spacing: 0.04em;
+  font-family: var(--font-mono, monospace);
+  min-width: 80px; text-align: right;
+}
+.controls-row {
+  display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap;
+}
+.toggle-group {
+  display: flex; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; overflow: hidden;
+}
+.toggle-btn {
+  padding: 7px 16px; font-size: 13px; font-weight: 500; cursor: pointer;
+  border: none; background: transparent; color: #7a9bb5;
+  transition: all 0.2s; letter-spacing: 0.03em;
+}
+.toggle-btn.active-water { background: #1a3a5c; color: #5bb8ff; }
+.toggle-btn.active-wco { background: #3d2a00; color: #f5c842; }
+.action-btn {
+  padding: 7px 20px; font-size: 13px; font-weight: 500; cursor: pointer;
+  border: 1px solid rgba(255,255,255,0.15); border-radius: 8px;
+  background: rgba(255,255,255,0.05); color: #c8d8e8;
+  transition: all 0.2s;
+}
+.action-btn:hover { background: rgba(255,255,255,0.1); }
+.action-btn:active { transform: scale(0.97); }
+.action-btn.primary { border-color: rgba(100,180,255,0.3); color: #5bb8ff; background: rgba(30,80,140,0.3); }
+.action-btn.primary:hover { background: rgba(30,80,140,0.5); }
+.status-bar {
+  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07);
+  border-radius: 8px; padding: 8px 14px; margin-bottom: 10px;
+  font-size: 13px; display: flex; align-items: center; gap: 10px;
+}
+.status-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  background: #334; animation: none;
+}
+.status-dot.active { background: #4ecc90; animation: pulse-dot 1.2s ease-in-out infinite; }
+.status-dot.sensing { background: #f5c842; animation: pulse-dot 0.7s ease-in-out infinite; }
+.status-dot.accept { background: #4ecc90; animation: pulse-dot 1s ease-in-out infinite; }
+.status-dot.reject { background: #ff6b6b; animation: pulse-dot 1s ease-in-out infinite; }
+@keyframes pulse-dot { 0%,100%{opacity:1} 50%{opacity:0.3} }
+.status-text { font-weight: 500; color: #c8d8e8; flex: 1; }
+.phase-label { font-size: 11px; color: #5a7a9a; letter-spacing: 0.06em; text-transform: uppercase; }
+.canvas-wrap { position: relative; width: 100%; }
+canvas { display: block; width: 100%; border-radius: 8px; background: #060b14; }
+.vol-indicators {
+  display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 8px;
+}
+.vol-card {
+  background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07);
+  border-radius: 8px; padding: 8px 10px;
+}
+.vol-label { font-size: 11px; color: #5a7a9a; letter-spacing: 0.05em; text-transform: uppercase; margin-bottom: 4px; }
+.vol-bar-bg { background: rgba(255,255,255,0.06); border-radius: 3px; height: 5px; margin-bottom: 5px; }
+.vol-bar-fill { height: 5px; border-radius: 3px; transition: width 0.1s linear; }
+.vol-pct { font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+</style>
+
+<div id="sim-root">
+  <div class="panel-header">
+    <div>
+      <div class="sys-title">Fluid Sorting System — 200µm Mesh Separator</div>
+    </div>
+    <div class="stopwatch" id="stopwatch">0.0s</div>
+  </div>
+
+  <div class="controls-row">
+    <div class="toggle-group">
+      <button class="toggle-btn active-water" id="btn-water" onclick="selectFluid('water')">Water</button>
+      <button class="toggle-btn" id="btn-wco" onclick="selectFluid('wco')">Waste Cooking Oil</button>
+    </div>
+    <button class="action-btn primary" id="btn-start" onclick="startCycle()">Start Cycle</button>
+    <button class="action-btn" onclick="resetSim()">Reset</button>
+  </div>
+
+  <div class="status-bar">
+    <div class="status-dot" id="status-dot"></div>
+    <div class="status-text" id="status-text">Select fluid type and press Start Cycle</div>
+    <div class="phase-label" id="phase-label">IDLE</div>
+  </div>
+
+  <div class="canvas-wrap">
+    <canvas id="c" height="520"></canvas>
+  </div>
+
+  <div class="vol-indicators">
+    <div class="vol-card">
+      <div class="vol-label">Inlet Funnel</div>
+      <div class="vol-bar-bg"><div class="vol-bar-fill" id="bar-funnel" style="width:100%;background:#3a6a9a"></div></div>
+      <div class="vol-pct" id="pct-funnel">100%</div>
+    </div>
+    <div class="vol-card">
+      <div class="vol-label">Staging Tank</div>
+      <div class="vol-bar-bg"><div class="vol-bar-fill" id="bar-stage" style="width:0%;background:#3a6a9a"></div></div>
+      <div class="vol-pct" id="pct-stage">0%</div>
+    </div>
+    <div class="vol-card" id="final-card">
+      <div class="vol-label" id="final-label">Final Storage</div>
+      <div class="vol-bar-bg"><div class="vol-bar-fill" id="bar-final" style="width:0%;background:#3a6a9a"></div></div>
+      <div class="vol-pct" id="pct-final">0%</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = 680, H = 520;
+canvas.width = W; canvas.height = H;
+
+let fluid = 'water';
+let phase = 'idle'; // idle, fill, sensing, transfer, done
+let phaseTimer = 0;
+let globalTime = 0;
+let lastTs = null;
+let animId = null;
+let particles = [];
+let stagingParticles = [];
+let finalParticles = [];
+let meshPoolParticles = [];
+let rejectParticles = [];
+
+const FILL_TIME = { water: 15.6, wco: 27.9 };
+const SENSE_TIME = 2.0;
+const TRANSFER_TIME = { water: 42.1, wco: 86.0 };
+const MAX_PARTICLES = 280;
+const MAX_STAGE = 140;
+
+// Layout geometry
+const layout = {
+  funnelTop: { x: W/2, y: 10 },
+  funnelLeft: { x: W/2 - 90, y: 85 },
+  funnelRight: { x: W/2 + 90, y: 85 },
+  funnelNeck: { x: W/2, y: 110 },
+  funnelNeckW: 32,
+  meshY: 190,
+  meshLeft: W/2 - 115,
+  meshRight: W/2 + 115,
+  stagingLeft: W/2 - 110,
+  stagingRight: W/2 + 110,
+  stagingTop: 204,
+  stagingBottom: 370,
+  // Final storage (left side for WCO accept)
+  finalLeft: W/2 - 205,
+  finalRight: W/2 - 95,
+  finalTop: 415,
+  finalBottom: 510,
+  // Reject drain (right side for water)
+  rejectLeft: W/2 + 95,
+  rejectRight: W/2 + 205,
+  rejectTop: 415,
+  rejectBottom: 510,
+  // Pump channel from staging to final
+  pumpX: W/2 - 110,
+  // Drain hole
+  drainX: W/2 + 110,
+};
+
+function getFluidColor(f, alpha=1) {
+  if (f === 'water') return `rgba(80,165,255,${alpha})`;
+  return `rgba(220,175,40,${alpha})`;
+}
+function getFluidColorDark(f, alpha=1) {
+  if (f === 'water') return `rgba(30,80,180,${alpha})`;
+  return `rgba(160,120,10,${alpha})`;
+}
+
+function makeParticle(x, y, vx, vy, type) {
+  return { x, y, vx, vy, r: type === 'wco' ? 3.8 : 3.2, type, age: 0,
+    active: true, onMesh: false, meshDwellTime: 0 };
+}
+
+function selectFluid(f) {
+  if (phase !== 'idle') return;
+  fluid = f;
+  document.getElementById('btn-water').className = 'toggle-btn' + (f==='water'?' active-water':'');
+  document.getElementById('btn-wco').className = 'toggle-btn' + (f==='wco'?' active-wco':'');
+  updateVolBars();
+}
+
+function updateVolBars() {
+  const fc = fluid === 'water' ? '#5bb8ff' : '#f5c842';
+  ['bar-funnel','bar-stage','bar-final'].forEach(id => {
+    document.getElementById(id).style.background = fc;
+  });
+  document.getElementById('final-label').textContent = fluid === 'wco' ? 'Final Storage' : 'Reject Drain';
+  document.getElementById('bar-final').style.background = fluid === 'wco' ? '#f5c842' : '#ff6b6b';
+}
+
+function setStatus(text, phase_label, dotClass) {
+  document.getElementById('status-text').textContent = text;
+  document.getElementById('phase-label').textContent = phase_label;
+  const dot = document.getElementById('status-dot');
+  dot.className = 'status-dot' + (dotClass ? ' '+dotClass : '');
+}
+
+function startCycle() {
+  if (phase !== 'idle') return;
+  particles = [];
+  stagingParticles = [];
+  finalParticles = [];
+  meshPoolParticles = [];
+  rejectParticles = [];
+  phase = 'fill';
+  phaseTimer = 0;
+  globalTime = 0;
+  lastTs = null;
+  setStatus(`PHASE 1 — INLET FILL: ${fluid==='water'?'Low viscosity water flowing through mesh':'High viscosity WCO pooling on mesh'}`, 'INLET FILL', 'active');
+  updateVolBars();
+  if (animId) cancelAnimationFrame(animId);
+  animId = requestAnimationFrame(loop);
+}
+
+function resetSim() {
+  if (animId) cancelAnimationFrame(animId);
+  animId = null;
+  phase = 'idle';
+  phaseTimer = 0;
+  globalTime = 0;
+  lastTs = null;
+  particles = [];
+  stagingParticles = [];
+  finalParticles = [];
+  meshPoolParticles = [];
+  rejectParticles = [];
+  setStatus('Select fluid type and press Start Cycle', 'IDLE', '');
+  document.getElementById('stopwatch').textContent = '0.0s';
+  setVol('funnel', 100);
+  setVol('stage', 0);
+  setVol('final', 0);
+  draw();
+}
+
+function setVol(tank, pct) {
+  const p = Math.max(0, Math.min(100, pct));
+  document.getElementById('bar-'+tank).style.width = p+'%';
+  document.getElementById('pct-'+tank).textContent = Math.round(p)+'%';
+}
+
+let spawnAccum = 0;
+let meshDrips = [];
+
+function loop(ts) {
+  if (!lastTs) lastTs = ts;
+  const dt = Math.min((ts - lastTs)/1000, 0.05);
+  lastTs = ts;
+  globalTime += dt;
+  phaseTimer += dt;
+
+  document.getElementById('stopwatch').textContent = globalTime.toFixed(1)+'s';
+
+  const fillDur = FILL_TIME[fluid];
+  const transferDur = TRANSFER_TIME[fluid];
+
+  if (phase === 'fill') {
+    const prog = Math.min(phaseTimer / fillDur, 1);
+    setVol('funnel', 100 - prog*100);
+    setVol('stage', prog*100);
+
+    // Spawn particles from funnel
+    spawnAccum += dt * (fluid === 'water' ? 18 : 10);
+    while (spawnAccum >= 1 && particles.length < MAX_PARTICLES) {
+      spawnAccum -= 1;
+      const nx = layout.funnelNeck.x + (Math.random()-0.5)*layout.funnelNeckW*0.8;
+      const ny = layout.funnelNeck.y + 5;
+      particles.push(makeParticle(nx, ny, (Math.random()-0.5)*1.5, 1.5 + Math.random(), fluid));
+    }
+
+    // Update particles
+    particles = particles.filter(p => p.active);
+    for (let p of particles) {
+      if (p.onMesh) {
+        // WCO pools on mesh, drips slowly
+        p.meshDwellTime += dt;
+        const drip_threshold = fluid === 'wco' ? 1.5 + Math.random()*0.8 : 0.08;
+        if (p.meshDwellTime > drip_threshold) {
+          p.onMesh = false;
+          p.vy = fluid === 'wco' ? 0.8 + Math.random()*0.5 : 3;
+          p.vx = (Math.random()-0.5)*0.6;
+        } else {
+          // drift sideways slightly on mesh
+          p.x += (Math.random()-0.5)*0.4;
+          p.x = Math.max(layout.meshLeft+6, Math.min(layout.meshRight-6, p.x));
+          continue;
+        }
+      }
+
+      p.vx *= 0.98;
+      p.vy += 0.35; // gravity
+      if (p.vy > 8) p.vy = 8;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.age += dt;
+
+      // Hit mesh
+      if (p.y >= layout.meshY - 4 && p.y < layout.meshY + 8 && !p.onMesh) {
+        const inMeshX = p.x >= layout.meshLeft && p.x <= layout.meshRight;
+        if (inMeshX) {
+          if (fluid === 'wco') {
+            // Pool on mesh
+            p.y = layout.meshY - p.r;
+            p.vx = 0; p.vy = 0;
+            p.onMesh = true;
+          } else {
+            // Water: slight delay then pass
+            if (Math.random() > 0.05) {
+              p.vy *= 0.5;
+            }
+          }
+        }
+      }
+
+      // Staging tank walls
+      if (p.y > layout.stagingTop && p.y < layout.stagingBottom) {
+        if (p.x < layout.stagingLeft + p.r) { p.x = layout.stagingLeft + p.r; p.vx = Math.abs(p.vx)*0.5; }
+        if (p.x > layout.stagingRight - p.r) { p.x = layout.stagingRight - p.r; p.vx = -Math.abs(p.vx)*0.5; }
+      }
+      // Staging floor
+      if (p.y > layout.stagingBottom - p.r && p.x > layout.stagingLeft && p.x < layout.stagingRight) {
+        p.y = layout.stagingBottom - p.r;
+        p.vy = -p.vy * 0.15;
+        p.vx *= 0.7;
+        // Move to staging pool
+        if (Math.abs(p.vy) < 0.5) {
+          stagingParticles.push({...p, vx: (Math.random()-0.5)*0.3, vy: 0});
+          p.active = false;
+        }
+      }
+    }
+
+    // Manage staging settled particles
+    const maxStaging = Math.floor(prog * MAX_STAGE);
+    while (stagingParticles.length > maxStaging && stagingParticles.length > 0) {
+      stagingParticles.pop();
+    }
+
+    if (phaseTimer >= fillDur) {
+      phaseTimer = 0;
+      phase = 'sensing';
+      particles = [];
+      setVol('funnel', 0);
+      setVol('stage', 100);
+      setStatus('PHASE 2 — SENSING: Analyzing fluid properties…', 'SENSING', 'sensing');
+    }
+
+  } else if (phase === 'sensing') {
+    if (phaseTimer >= SENSE_TIME) {
+      phaseTimer = 0;
+      phase = 'transfer';
+      if (fluid === 'wco') {
+        setStatus('PHASE 3 — ACCEPT: Pumping WCO to Final Storage Tank', 'ACCEPT PUMP', 'accept');
+      } else {
+        setStatus('PHASE 3 — REJECT: Draining water contaminant', 'REJECT DRAIN', 'reject');
+      }
+    }
+
+  } else if (phase === 'transfer') {
+    const prog = Math.min(phaseTimer / transferDur, 1);
+    setVol('stage', (1-prog)*100);
+    setVol('final', prog*100);
+
+    // Animate transfer particles
+    const rate = fluid === 'wco' ? 2.5 : 5;
+    spawnAccum += dt * rate;
+    while (spawnAccum >= 1) {
+      spawnAccum -= 1;
+      if (fluid === 'wco') {
+        // From staging bottom-left pump channel to final storage
+        const idx = Math.floor(Math.random() * stagingParticles.length);
+        if (stagingParticles.length > 0) {
+          const sp = stagingParticles.splice(idx > 0 ? idx : 0, 1)[0];
+          if (sp) {
+            finalParticles.push({...sp,
+              x: layout.stagingLeft - 10,
+              y: layout.stagingBottom - 20 - Math.random()*60,
+              vx: -1.5 - Math.random(), vy: 0.5 + Math.random()
+            });
+          }
+        }
+      } else {
+        // From staging drain hole at bottom-right
+        if (stagingParticles.length > 0) {
+          const idx = Math.floor(Math.random() * stagingParticles.length);
+          const sp = stagingParticles.splice(idx, 1)[0];
+          if (sp) {
+            rejectParticles.push({...sp,
+              x: layout.drainX - 5 + (Math.random()-0.5)*10,
+              y: layout.stagingBottom,
+              vx: 0.8 + Math.random(), vy: 1.5 + Math.random()
+            });
+          }
+        }
+      }
+    }
+
+    // Physics for final / reject
+    for (let p of finalParticles) {
+      p.vx *= 0.95; p.vy += 0.2; if(p.vy > 5) p.vy=5;
+      p.x += p.vx; p.y += p.vy;
+      if (p.x < layout.finalLeft + p.r) { p.x = layout.finalLeft+p.r; p.vx = Math.abs(p.vx)*0.4; }
+      if (p.x > layout.finalRight - p.r) { p.x = layout.finalRight-p.r; p.vx = -Math.abs(p.vx)*0.4; }
+      if (p.y > layout.finalBottom - p.r) { p.y = layout.finalBottom-p.r; p.vy *= -0.1; p.vx *= 0.8; }
+    }
+    for (let p of rejectParticles) {
+      p.vx *= 0.97; p.vy += 0.25; if(p.vy>6)p.vy=6;
+      p.x += p.vx; p.y += p.vy;
+      if (p.x < layout.rejectLeft + p.r) { p.x = layout.rejectLeft+p.r; p.vx=Math.abs(p.vx)*0.4; }
+      if (p.x > layout.rejectRight - p.r) { p.x = layout.rejectRight-p.r; p.vx=-Math.abs(p.vx)*0.4; }
+      if (p.y > layout.rejectBottom - p.r) { p.y=layout.rejectBottom-p.r; p.vy*=-0.1; p.vx*=0.8; }
+    }
+
+    if (phaseTimer >= transferDur) {
+      phase = 'done';
+      stagingParticles = [];
+      setVol('stage', 0);
+      setVol('final', 100);
+      if (fluid === 'wco') {
+        setStatus('CYCLE COMPLETE — WCO accepted and stored. 5L batch processed.', 'COMPLETE', 'accept');
+      } else {
+        setStatus('CYCLE COMPLETE — Water rejected and drained. System ready.', 'COMPLETE', 'reject');
+      }
+    }
+  }
+
+  draw();
+
+  if (phase !== 'idle' && phase !== 'done') {
+    animId = requestAnimationFrame(loop);
+  } else if (phase === 'done') {
+    draw();
+  }
+}
+
+function drawMesh() {
+  const { meshLeft: ml, meshRight: mr, meshY: my } = layout;
+  const segW = 18, gapW = 7, amplitude = 6;
+  ctx.save();
+  // Glow line background
+  ctx.strokeStyle = fluid === 'wco' ? 'rgba(255,180,0,0.15)' : 'rgba(100,180,255,0.12)';
+  ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.moveTo(ml, my); ctx.lineTo(mr, my); ctx.stroke();
+
+  ctx.strokeStyle = '#c0c8d4';
+  ctx.lineWidth = 2;
+  let x = ml;
+  while (x < mr) {
+    const segEnd = Math.min(x + segW, mr);
+    // Zigzag segment
+    ctx.beginPath();
+    ctx.moveTo(x, my);
+    const midX = (x + segEnd) / 2;
+    ctx.lineTo(midX, my - amplitude);
+    ctx.lineTo(segEnd, my);
+    ctx.stroke();
+    x += segW + gapW;
+  }
+  // Gap markers
+  x = ml + segW;
+  while (x < mr - gapW) {
+    ctx.strokeStyle = 'rgba(80,200,255,0.25)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2,2]);
+    ctx.beginPath();
+    ctx.moveTo(x + 1, my - 3);
+    ctx.lineTo(x + 1, my + 8);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    x += segW + gapW;
+  }
+  // Label
+  ctx.fillStyle = '#7a9bb5';
+  ctx.font = '10px var(--font-sans, sans-serif)';
+  ctx.textAlign = 'right';
+  ctx.fillText('200µm mesh', ml - 6, my + 2);
+  ctx.restore();
+}
+
+function drawFunnel(prog) {
+  const { funnelTop: ft, funnelLeft: fl, funnelRight: fr, funnelNeck: fn, funnelNeckW: fw } = layout;
+  ctx.save();
+  // Funnel walls
+  ctx.strokeStyle = '#3a5a7a';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(W/2 - 10, ft.y);
+  ctx.lineTo(fl.x, fl.y);
+  ctx.lineTo(fn.x - fw/2, fn.y);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(W/2 + 10, ft.y);
+  ctx.lineTo(fr.x, fr.y);
+  ctx.lineTo(fn.x + fw/2, fn.y);
+  ctx.stroke();
+
+  // Fluid level fill
+  const fillH = (fl.y - ft.y) * prog;
+  const topY = fl.y - fillH;
+  const ratio = fillH / (fl.y - ft.y);
+  const leftAtLevel = fl.x + (W/2 - 10 - fl.x) * (1 - ratio);
+  const rightAtLevel = fr.x + (W/2 + 10 - fr.x) * (1 - ratio);
+  if (prog > 0.01) {
+    ctx.beginPath();
+    ctx.moveTo(leftAtLevel, topY);
+    ctx.lineTo(rightAtLevel, topY);
+    ctx.lineTo(fn.x + fw/2, fn.y);
+    ctx.lineTo(fn.x - fw/2, fn.y);
+    ctx.closePath();
+    ctx.fillStyle = fluid === 'water'
+      ? 'rgba(60,140,240,0.45)'
+      : 'rgba(200,150,20,0.5)';
+    ctx.fill();
+  }
+
+  // Neck pipe
+  ctx.fillStyle = '#1a2a3a';
+  ctx.strokeStyle = '#3a5a7a';
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(fn.x - fw/2, fn.y, fw, 25);
+  ctx.strokeRect(fn.x - fw/2, fn.y, fw, 25);
+
+  // Label
+  ctx.fillStyle = '#4a7a9a';
+  ctx.font = '11px var(--font-sans, sans-serif)';
+  ctx.textAlign = 'center';
+  ctx.fillText('INLET FUNNEL  5L', W/2, ft.y + 12);
+  ctx.restore();
+}
+
+function drawStagingTank(prog) {
+  const { stagingLeft: sl, stagingRight: sr, stagingTop: st, stagingBottom: sb } = layout;
+  ctx.save();
+  // Tank body
+  ctx.strokeStyle = '#3a6a8a';
+  ctx.lineWidth = 2.5;
+  // walls
+  ctx.beginPath();
+  ctx.moveTo(sl, st); ctx.lineTo(sl, sb); // left
+  ctx.lineTo(sr, sb); // bottom
+  ctx.lineTo(sr, st); // right
+  ctx.stroke();
+
+  // Fluid fill
+  if (prog > 0) {
+    const fillH = (sb - st) * prog;
+    ctx.fillStyle = fluid === 'water' ? 'rgba(40,120,220,0.2)' : 'rgba(180,130,15,0.25)';
+    ctx.fillRect(sl + 2, sb - fillH, sr - sl - 4, fillH);
+    // Surface ripple
+    ctx.strokeStyle = fluid === 'water' ? 'rgba(80,180,255,0.5)' : 'rgba(220,175,40,0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(sl+4, sb - fillH);
+    for (let x = sl+4; x < sr-4; x += 8) {
+      ctx.lineTo(x + 4, sb - fillH - 1.5);
+      ctx.lineTo(x + 8, sb - fillH);
+    }
+    ctx.stroke();
+  }
+
+  // Labels
+  ctx.fillStyle = '#3a6a8a';
+  ctx.font = '11px var(--font-sans, sans-serif)';
+  ctx.textAlign = 'center';
+  ctx.fillText('STAGING TANK', (sl+sr)/2, st - 8);
+
+  // Drain valve indicator (right side bottom)
+  ctx.strokeStyle = phase === 'transfer' && fluid === 'water' ? '#ff6b6b' : '#2a4a6a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(sr - 1, sb - 26, 12, 20);
+  if (phase === 'transfer' && fluid === 'water') {
+    ctx.fillStyle = 'rgba(255,80,80,0.3)';
+    ctx.fillRect(sr - 1, sb - 26, 12, 20);
+  }
+
+  // Pump channel (left side for WCO)
+  ctx.strokeStyle = phase === 'transfer' && fluid === 'wco' ? '#f5c842' : '#2a4a6a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(sl - 11, sb - 60, 12, 50);
+  if (phase === 'transfer' && fluid === 'wco') {
+    ctx.fillStyle = 'rgba(220,175,40,0.3)';
+    ctx.fillRect(sl - 11, sb - 60, 12, 50);
+  }
+  ctx.restore();
+}
+
+function drawFinalTanks() {
+  const { finalLeft: fl, finalRight: fr, finalTop: ft, finalBottom: fb } = layout;
+  const { rejectLeft: rl, rejectRight: rr, rejectTop: rt, rejectBottom: rb } = layout;
+
+  ctx.save();
+  ctx.lineWidth = 2;
+
+  // Connecting pipes
+  // WCO pump pipe (from staging left wall to final storage)
+  ctx.strokeStyle = fluid === 'wco' && phase === 'transfer' ? 'rgba(220,175,40,0.6)' : '#1a3a5a';
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(layout.stagingLeft - 5, layout.stagingBottom - 40);
+  ctx.lineTo(layout.stagingLeft - 40, layout.stagingBottom - 40);
+  ctx.lineTo(layout.stagingLeft - 40, layout.finalTop + 20);
+  ctx.lineTo(layout.finalRight - 5, layout.finalTop + 20);
+  ctx.stroke();
+  ctx.lineWidth = 2; ctx.lineCap = 'butt';
+
+  // Reject drain pipe (from staging right wall to reject)
+  ctx.strokeStyle = fluid === 'water' && phase === 'transfer' ? 'rgba(80,165,255,0.6)' : '#1a3a5a';
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(layout.stagingRight + 5, layout.stagingBottom - 20);
+  ctx.lineTo(layout.stagingRight + 40, layout.stagingBottom - 20);
+  ctx.lineTo(layout.stagingRight + 40, layout.rejectTop + 20);
+  ctx.lineTo(layout.rejectLeft + 5, layout.rejectTop + 20);
+  ctx.stroke();
+  ctx.lineWidth = 2; ctx.lineCap = 'butt';
+
+  // Final storage tank
+  ctx.strokeStyle = '#2a6a4a';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(fl, ft, fr-fl, fb-ft);
+  ctx.fillStyle = '#0a1a0a';
+  ctx.fillRect(fl, ft, fr-fl, fb-ft);
+  // Label
+  ctx.fillStyle = '#3a8a5a';
+  ctx.font = '10px var(--font-sans, sans-serif)';
+  ctx.textAlign = 'center';
+  ctx.fillText('FINAL STORAGE', (fl+fr)/2, ft - 6);
+  ctx.fillText('(WCO ACCEPT)', (fl+fr)/2, ft - 16);
+
+  // Reject drain tank
+  ctx.strokeStyle = '#6a2a2a';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(rl, rt, rr-rl, rb-rt);
+  ctx.fillStyle = '#1a0a0a';
+  ctx.fillRect(rl, rt, rr-rl, rb-rt);
+  ctx.fillStyle = '#8a3a3a';
+  ctx.font = '10px var(--font-sans, sans-serif)';
+  ctx.textAlign = 'center';
+  ctx.fillText('REJECT DRAIN', (rl+rr)/2, rt - 6);
+  ctx.fillText('(WATER OUT)', (rl+rr)/2, rt - 16);
+
+  ctx.restore();
+}
+
+function drawParticle(p, col) {
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+  ctx.fillStyle = col;
+  ctx.fill();
+  if (fluid === 'wco') {
+    ctx.strokeStyle = 'rgba(255,220,80,0.3)';
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#060b14';
+  ctx.fillRect(0, 0, W, H);
+
+  // Grid lines (subtle)
+  ctx.strokeStyle = 'rgba(255,255,255,0.02)';
+  ctx.lineWidth = 1;
+  for (let y = 0; y < H; y += 40) {
+    ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke();
+  }
+
+  const funnelProg = phase === 'idle' || phase === 'done' ? 1 :
+    phase === 'fill' ? Math.max(0, 1 - phaseTimer/FILL_TIME[fluid]) :
+    0;
+  const stageProg = phase === 'sensing' || (phase === 'fill' && phaseTimer/FILL_TIME[fluid] > 0) ?
+    (phase === 'sensing' ? 1 : Math.min(1, phaseTimer/FILL_TIME[fluid])) :
+    phase === 'transfer' ? Math.max(0, 1 - phaseTimer/TRANSFER_TIME[fluid]) :
+    phase === 'done' ? 0 : 0;
+
+  drawFinalTanks();
+  drawFunnel(funnelProg);
+  drawMesh();
+  drawStagingTank(stageProg);
+
+  // Draw mesh-pooled WCO particles
+  const meshColor = 'rgba(220,160,20,0.85)';
+  for (let p of particles) {
+    if (p.onMesh) drawParticle(p, meshColor);
+  }
+  // Draw falling particles
+  const fallColor = fluid === 'water' ? 'rgba(80,165,255,0.85)' : 'rgba(220,175,40,0.85)';
+  for (let p of particles) {
+    if (!p.onMesh) drawParticle(p, fallColor);
+  }
+  // Staging particles
+  const stageColor = fluid === 'water' ? 'rgba(60,140,230,0.7)' : 'rgba(200,155,20,0.75)';
+  for (let p of stagingParticles) drawParticle(p, stageColor);
+  // Final particles
+  const finalColor = 'rgba(200,155,20,0.8)';
+  for (let p of finalParticles) drawParticle(p, finalColor);
+  // Reject particles
+  const rejColor = 'rgba(60,140,230,0.8)';
+  for (let p of rejectParticles) drawParticle(p, rejColor);
+
+  // Sensing pulse
+  if (phase === 'sensing') {
+    const pulse = (Math.sin(Date.now()/200) + 1) / 2;
+    const cx = (layout.stagingLeft + layout.stagingRight) / 2;
+    const cy = (layout.stagingTop + layout.stagingBottom) / 2;
+    ctx.strokeStyle = `rgba(240,200,30,${0.2 + pulse*0.5})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 20 + pulse*15, 0, Math.PI*2);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(240,200,30,${0.6 + pulse*0.4})`;
+    ctx.font = '12px var(--font-mono, monospace)';
+    ctx.textAlign = 'center';
+    ctx.fillText('ANALYZING…', cx, cy + 2);
+    // Scanning line
+    const scanY = layout.stagingTop + ((Date.now()/15) % (layout.stagingBottom - layout.stagingTop));
+    ctx.strokeStyle = `rgba(240,200,50,${0.15 + pulse*0.25})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(layout.stagingLeft+4, scanY);
+    ctx.lineTo(layout.stagingRight-4, scanY);
+    ctx.stroke();
+  }
+
+  // Phase annotations
+  if (phase !== 'idle') {
+    ctx.save();
+    ctx.font = '10px var(--font-sans, sans-serif)';
+    ctx.textAlign = 'left';
+    // Timing info panel
+    const px = 10, py = H - 14;
+    ctx.fillStyle = 'rgba(100,140,180,0.5)';
+    ctx.fillText(`Batch: 5L  |  Fluid: ${fluid==='water'?'Water (low viscosity)':'WCO (high viscosity)'}  |  Mesh: 200µm`, px, py);
+    ctx.restore();
+  }
+}
+
+// Initial draw
+updateVolBars();
+draw();
+</script>
